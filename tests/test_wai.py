@@ -273,6 +273,9 @@ def test_each_model_uses_upstream_benchmark_long_side():
         "da3": 504,
     }
     assert {k: MODEL_REGISTRY[k].wai_long_side for k in upstream} == upstream
+    # Models whose output is in metres (Pi3X: metric_token / metric_head).
+    metric = {k for k, spec in MODEL_REGISTRY.items() if spec.is_metric}
+    assert metric == {"mapanything", "mapanything_apache", "mast3r", "pi3x"}
     # load_images' fixed_mapping only has 518 and 512 tables.
     assert all(spec.resolution_set in (518, 512) for spec in MODEL_REGISTRY.values())
 

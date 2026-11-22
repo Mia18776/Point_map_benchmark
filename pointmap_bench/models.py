@@ -144,10 +144,12 @@ MODEL_REGISTRY: Dict[str, ModelSpec] = {
         norm_type="identity",
         patch_size=14,
         resolution_set=518,
-        is_metric=False,
+        # Pi3X has a metric head (metric_token -> exp scale) and multiplies its
+        # points and camera translations by it, so its output is in metres.
+        is_metric=True,
         requires_cuda=True,
         install_hint="Vendored in mapanything.",
-        notes="Pi3-X by the Pi3 authors (HF 'yyfz233/Pi3X'), vendored in mapanything.",
+        notes="Pi3-X by the Pi3 authors (HF 'yyfz233/Pi3X'), vendored in mapanything; metric scale.",
     ),
     "da3": ModelSpec(
         key="da3",
