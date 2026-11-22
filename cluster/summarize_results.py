@@ -19,6 +19,8 @@ COLUMNS = {
     "rays/err_deg": ("ray err ° ↓", 3),
     "sim3/accuracy_median_rel_extent": ("Chamfer acc ↓", 4),
     "sim3/completeness_median_rel_extent": ("Chamfer comp ↓", 4),
+    "sim3/fscore_0.02": ("F@2% ↑", 3),
+    "sim3/normal_consistency_mean": ("normal cons ↑", 3),
     "depth/abs_rel": ("depth abs_rel ↓", 4),
     "metric/scale_abs_rel": ("scale err ↓", 3),
     "gt/covered_ratio": ("GT covered ↑", 3),
@@ -184,7 +186,8 @@ def main():
     out += ["## 3. Cross-check against upstream's own benchmark script", ""]
     rows = []
     for official in sorted(glob.glob(os.path.join(FINAL, "official_crosscheck", "*"))):
-        model = os.path.basename(official).split("_")[1]
+        # eth3d_<model>_official; the model key itself may contain "_" (mapanything_apache)
+        model = os.path.basename(official).split("_", 1)[1].rsplit("_", 1)[0]
         per_scene = json.load(open(glob.glob(os.path.join(official, "*per_scene_results.json"))[0]))
         eth3d = [d[0] for d in datasets if d[1] == "eth3d"]
         if not eth3d:
@@ -202,7 +205,11 @@ def main():
             "official ray err": f"{off_ray:.4f}", "ours ray err": f"{ours['rays/err_deg'].mean():.4f}",
             "max per-scene AUC diff": f"{diff:.4f}",
         })
-    out += ["ETH3D, 130 sets, same views. `final/official_crosscheck/`", "", md(pd.DataFrame(rows)), ""]
+    out += ["ETH3D, 130 sets, same views. `final/official_crosscheck/`", "", md(pd.DataFrame(rows)), "",
+            "MASt3R differs because upstream's sparse global aligner caches canonical views under a hash of "
+            "the image path only, so a frame that appears in several sets reuses the previous set's result; "
+            "this harness gives every call a fresh cache. DA3's small differences come from the RANSAC in its "
+            "ray-to-pose step; MapAnything / Pi3-X differ only at GPU-noise level.", ""]
 
     out += ["## 4. MASt3R precision: fp32 (upstream) vs bf16 backbone", ""]
     rows = []
@@ -299,6 +306,9 @@ def main():
             "位姿 AUC@5 ↑": [f"{m:.1f} ± {s:.1f}" for m, s in zip(auc.mean(), auc.std() / auc.count() ** 0.5)],
             "内参误差 ° ↓": g["rays/err_deg"].mean().round(2).values,
             "点云误差 ↓": g["sim3/accuracy_median_rel_extent"].mean().round(4).values,
+            **({"F@2% ↑": g["sim3/fscore_0.02"].mean().round(3).values,
+                "法向一致性 ↑": g["sim3/normal_consistency_mean"].mean().round(3).values}
+               if "sim3/fscore_0.02" in ok else {}),
             "深度误差 ↓": g["depth/abs_rel"].mean().round(3).values,
             "尺度误差 ↓": g["metric/scale_abs_rel"].mean().round(2).values,
             "秒 / 张 ↓": g["seconds_per_view"].mean().round(3).values,
