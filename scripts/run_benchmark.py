@@ -192,6 +192,16 @@ def build_parser() -> argparse.ArgumentParser:
         default=30,
         help="View pairs sampled for the GT-free consistency metric",
     )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=0,
+        help=(
+            "Seed of torch's and NumPy's global RNGs, reset before every model call, "
+            "so a model that samples internally (DA3's RANSAC ray-to-pose solver) "
+            "gives the same result on every run and in any set order"
+        ),
+    )
     parser.add_argument("--export-ply", action="store_true")
     parser.add_argument("--export-glb", action="store_true")
     parser.add_argument("--export-npz", action="store_true")
@@ -296,6 +306,7 @@ def run_configuration(args) -> dict:
         "mapanything_mask": args.mapanything_mask,
         "amp": args.amp,
         "intrinsics_prior": args.intrinsics_prior,
+        "seed": args.seed,
     }
 
 
@@ -538,6 +549,7 @@ def main() -> int:
                     mapanything_apply_mask=args.mapanything_mask,
                     amp=args.amp,
                     intrinsics_prior=args.intrinsics_prior,
+                    seed=args.seed,
                 )
                 prediction = prediction.filter_by_confidence(
                     args.confidence_percentile

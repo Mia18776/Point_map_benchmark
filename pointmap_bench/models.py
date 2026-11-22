@@ -494,6 +494,7 @@ def run_model(
     mapanything_minibatch_size: Optional[int] = 1,
     amp: str = "upstream",
     intrinsics_prior: bool = False,
+    seed: Optional[int] = 0,
 ) -> Prediction:
     """Run one already-loaded model on one already-prepared multi-view sample.
 
@@ -518,6 +519,10 @@ def run_model(
             runs MASt3R's transformer backbone in bf16 too, with matching and
             global alignment kept in fp32 (see :func:`_bf16_backbone`); the
             other models already run in bf16 and are unchanged.
+        seed: Reset torch's (CPU and CUDA) and NumPy's global RNGs to this
+            before the call. Upstream seeds once per run; reseeding per set
+            makes each set reproducible on its own, whatever ran before it.
+            ``None`` leaves the RNGs alone.
 
     Returns:
         A :class:`~pointmap_bench.prediction.Prediction`.
@@ -546,6 +551,10 @@ def run_model(
         raise ValueError(f"amp must be one of {AMP_MODES}, got {amp!r}")
     info["amp"] = amp
     info["intrinsics_prior"] = bool(intrinsics_prior)
+    if seed is not None:
+        torch.manual_seed(int(seed))  # also seeds every CUDA device
+        np.random.seed(int(seed))
+    info["seed"] = seed
 
     is_mapanything = spec.loader == "hf"
     # The other wrappers and MapAnything.infer already run in bf16, so only

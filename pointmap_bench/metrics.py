@@ -52,6 +52,10 @@ except ImportError:  # pragma: no cover - exercised only when SciPy is absent
 RATIO_THRESHOLDS = (1.03, 1.05, 1.25)
 # Absolute thresholds, in units of "average scene distance", for L2 point error.
 L2_THRESHOLDS = (0.02, 0.05, 0.10)
+# F-score distance thresholds, as fractions of the scene extent (see
+# evaluate_pointmaps_sim3), so one threshold means the same across scenes of
+# very different physical size.
+FSCORE_THRESHOLDS = (0.01, 0.02, 0.05)
 
 
 def _finite_mask(points: np.ndarray) -> np.ndarray:
@@ -74,31 +78,80 @@ def _subsample(num_points: int, max_points: int, seed: int = 0) -> np.ndarray:
 
 
 def nearest_neighbour_distances(
-    query: np.ndarray, reference: np.ndarray, chunk_size: int = 4096
-) -> np.ndarray:
+    query: np.ndarray,
+    reference: np.ndarray,
+    chunk_size: int = 4096,
+    return_index: bool = False,
+):
     """Distance from every query point to its nearest reference point.
 
     Uses a SciPy KD-tree when available and falls back to a chunked brute-force
     NumPy computation otherwise (so the package has no hard SciPy dependency).
+    With ``return_index`` the index of that reference point is returned too.
     """
     query = np.asarray(query, dtype=np.float64).reshape(-1, 3)
     reference = np.asarray(reference, dtype=np.float64).reshape(-1, 3)
     if query.size == 0 or reference.size == 0:
-        return np.empty((0,), dtype=np.float64)
+        empty = np.empty((0,), dtype=np.float64)
+        return (empty, np.empty((0,), dtype=np.int64)) if return_index else empty
 
     if _KDTree is not None:
-        dist, _ = _KDTree(reference).query(query, k=1, workers=-1)
-        return np.asarray(dist, dtype=np.float64)
+        dist, idx = _KDTree(reference).query(query, k=1, workers=-1)
+        dist = np.asarray(dist, dtype=np.float64)
+        return (dist, np.asarray(idx, dtype=np.int64)) if return_index else dist
 
     out = np.empty(query.shape[0], dtype=np.float64)
+    out_idx = np.empty(query.shape[0], dtype=np.int64)
     ref_sq = (reference**2).sum(axis=1)
     for start in range(0, query.shape[0], chunk_size):
         block = query[start : start + chunk_size]
         # ||a - b||^2 = ||a||^2 - 2 a.b + ||b||^2; the ||a||^2 term does not
         # change the argmin but is needed for the returned distance.
         sq = (block**2).sum(axis=1)[:, None] - 2.0 * block @ reference.T + ref_sq[None]
-        out[start : start + chunk_size] = np.sqrt(np.maximum(sq.min(axis=1), 0.0))
-    return out
+        nearest = sq.argmin(axis=1)
+        out_idx[start : start + chunk_size] = nearest
+        out[start : start + chunk_size] = np.sqrt(
+            np.maximum(sq[np.arange(sq.shape[0]), nearest], 0.0)
+        )
+    return (out, out_idx) if return_index else out
+
+
+def point_map_normals(points: np.ndarray, valid: np.ndarray) -> np.ndarray:
+    """Unit surface normals of (V, H, W, 3) point maps, from the pixel grid.
+
+    The normal at a pixel is the cross product of the central differences to
+    its right/left and lower/upper neighbours - the usual estimate for an
+    organised point cloud, and the same for the prediction and the GT, so
+    neither gets a better normal estimator than the other. NaN wherever the
+    pixel or one of those four neighbours is invalid (image borders included)
+    or the neighbours are degenerate. The sign is arbitrary, which is why
+    normal consistency compares |n_a . n_b|.
+    """
+    points = np.asarray(points, dtype=np.float64)
+    valid = np.asarray(valid, dtype=bool) & np.isfinite(points).all(axis=-1)
+    normals = np.full(points.shape, np.nan)
+    if points.shape[1] < 3 or points.shape[2] < 3:
+        return normals
+    dx = points[:, 1:-1, 2:] - points[:, 1:-1, :-2]
+    dy = points[:, 2:, 1:-1] - points[:, :-2, 1:-1]
+    cross = np.cross(dx, dy)
+    norm = np.linalg.norm(cross, axis=-1, keepdims=True)
+    ok = (
+        valid[:, 1:-1, 1:-1]
+        & valid[:, 1:-1, 2:] & valid[:, 1:-1, :-2]
+        & valid[:, 2:, 1:-1] & valid[:, :-2, 1:-1]
+        & (norm[..., 0] > 0)
+    )
+    with np.errstate(invalid="ignore", divide="ignore"):
+        inner = np.where(ok[..., None], cross / norm, np.nan)
+    normals[:, 1:-1, 1:-1] = inner
+    return normals
+
+
+def _abs_cosine(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """|a . b| for pairs of unit vectors, dropping pairs where either is NaN."""
+    keep = np.isfinite(a).all(axis=-1) & np.isfinite(b).all(axis=-1)
+    return np.abs((a[keep] * b[keep]).sum(axis=-1))
 
 
 def chamfer_metrics(
@@ -126,9 +179,6 @@ def chamfer_metrics(
     """
     pred = np.asarray(pred_points, dtype=np.float64).reshape(-1, 3)
     gt_pts = np.asarray(gt_points, dtype=np.float64).reshape(-1, 3)
-    pred_query = pred[_subsample(pred.shape[0], max_points, seed)]
-    gt_query = gt_pts[_subsample(gt_pts.shape[0], max_points, seed + 1)]
-
     if pred.shape[0] == 0 or gt_pts.shape[0] == 0:
         return {
             "accuracy_mean": float("nan"),
@@ -137,9 +187,27 @@ def chamfer_metrics(
             "completeness_median": float("nan"),
             "chamfer_mean": float("nan"),
         }
+    acc, comp, _ = _chamfer_distances(pred, gt_pts, max_points, seed)
+    return _chamfer_summary(acc, comp)
 
-    acc = nearest_neighbour_distances(pred_query, gt_pts)
-    comp = nearest_neighbour_distances(gt_query, pred)
+
+def _chamfer_distances(pred: np.ndarray, gt_pts: np.ndarray, max_points: int, seed: int):
+    """Nearest-neighbour distances in both directions (see :func:`chamfer_metrics`).
+
+    Returns ``(acc, comp, info)``: accuracy distances of the subsampled
+    predicted points, completeness distances of the subsampled GT points, and
+    ``info`` with the query indices and their nearest-neighbour indices, so a
+    caller can look up per-point attributes such as normals.
+    """
+    pred_q = _subsample(pred.shape[0], max_points, seed)
+    gt_q = _subsample(gt_pts.shape[0], max_points, seed + 1)
+    acc, acc_nn = nearest_neighbour_distances(pred[pred_q], gt_pts, return_index=True)
+    comp, comp_nn = nearest_neighbour_distances(gt_pts[gt_q], pred, return_index=True)
+    info = {"pred_query": pred_q, "acc_nn": acc_nn, "gt_query": gt_q, "comp_nn": comp_nn}
+    return acc, comp, info
+
+
+def _chamfer_summary(acc: np.ndarray, comp: np.ndarray) -> Dict[str, float]:
     return {
         "accuracy_mean": _safe(acc.mean()),
         "accuracy_median": _safe(np.median(acc)),
@@ -147,6 +215,34 @@ def chamfer_metrics(
         "completeness_median": _safe(np.median(comp)),
         "chamfer_mean": _safe(0.5 * (acc.mean() + comp.mean())),
     }
+
+
+def fscore_metrics(
+    acc: np.ndarray, comp: np.ndarray, thresholds_abs, names
+) -> Dict[str, float]:
+    """Precision / recall / F-score at distance thresholds.
+
+    * precision@t: share of predicted points within t of the GT surface
+      (the accuracy distances below t),
+    * recall@t: share of GT points within t of the prediction
+      (the completeness distances below t),
+    * F@t = 2PR / (P + R), 0 when both are 0.
+
+    The standard reconstruction score of the ETH3D and Tanks and Temples MVS
+    benchmarks. Unlike the Chamfer mean it is not dominated by a few far
+    outliers, and unlike accuracy alone it cannot be gamed by predicting less.
+    """
+    out: Dict[str, float] = {}
+    if acc.size == 0 or comp.size == 0:
+        return out
+    for t, name in zip(thresholds_abs, names):
+        precision = float((acc < t).mean())
+        recall = float((comp < t).mean())
+        total = precision + recall
+        out[f"precision_{name}"] = precision
+        out[f"recall_{name}"] = recall
+        out[f"fscore_{name}"] = 2 * precision * recall / total if total > 0 else 0.0
+    return out
 
 
 def _avg_distance_scale(points: np.ndarray, valid: np.ndarray) -> float:
@@ -326,11 +422,37 @@ def evaluate_pointmaps_sim3(
     # accuracy searched only the GT at the pixels a model predicted, a model
     # that masks more would get a sparser reference, hence larger
     # nearest-neighbour distances on identical per-point quality.
-    chamfer = chamfer_metrics(pred_aligned, gt_reference, chamfer_max_points, seed)
-    for key, value in chamfer.items():
+    acc, comp, nn = _chamfer_distances(pred_aligned, gt_reference, chamfer_max_points, seed)
+    for key, value in _chamfer_summary(acc, comp).items():
         out[f"sim3/{key}"] = value
         if gt_extent > 0:
             out[f"sim3/{key}_rel_extent"] = _safe(value / gt_extent)
+
+    # F-score at thresholds relative to the scene extent, from the same
+    # nearest-neighbour distances (so no extra search).
+    if gt_extent > 0:
+        names = [str(t) for t in FSCORE_THRESHOLDS]
+        scores = fscore_metrics(acc, comp, [t * gt_extent for t in FSCORE_THRESHOLDS], names)
+        for key, value in scores.items():
+            out[f"sim3/{key}"] = value
+
+    # Normal consistency: |cos| between the normal of each query point and
+    # that of its nearest neighbour on the other cloud, in both directions
+    # (prediction -> GT, GT -> prediction), as DUSt3R-style evaluations report
+    # it next to accuracy and completeness. Normals come from each point map's
+    # own pixel grid; the predicted ones are rotated by the alignment.
+    pred_normals = point_map_normals(pred_points, valid)[valid] @ np.asarray(rot).T
+    gt_normals_grid = point_map_normals(gt_points, gt_valid if gt_valid is not None else valid)
+    gt_normals = gt_normals_grid[gt_valid] if gt_valid is not None else gt_normals_grid[valid]
+    nc_acc = _abs_cosine(pred_normals[nn["pred_query"]], gt_normals[nn["acc_nn"]])
+    nc_comp = _abs_cosine(gt_normals[nn["gt_query"]], pred_normals[nn["comp_nn"]])
+    if nc_acc.size and nc_comp.size:
+        out["sim3/nc_accuracy_mean"] = _safe(nc_acc.mean())
+        out["sim3/nc_completeness_mean"] = _safe(nc_comp.mean())
+        out["sim3/normal_consistency_mean"] = _safe(0.5 * (nc_acc.mean() + nc_comp.mean()))
+        out["sim3/normal_consistency_median"] = _safe(
+            0.5 * (np.median(nc_acc) + np.median(nc_comp))
+        )
     return out
 
 

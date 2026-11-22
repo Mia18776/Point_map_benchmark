@@ -37,8 +37,10 @@ from pointmap_bench.metrics import (  # noqa: E402
     evaluate_poses,
     evaluate_with_gt,
     evaluate_without_gt,
+    fscore_metrics,
     multiview_consistency,
     nearest_neighbour_distances,
+    point_map_normals,
 )
 from pointmap_bench.prediction import Prediction  # noqa: E402
 
@@ -151,6 +153,9 @@ def test_similarity_transformed_prediction_is_scale_and_frame_invariant(scene):
     assert result["cam0/delta_1.03"] == pytest.approx(1.0)
     assert result["sim3/scale"] == pytest.approx(1.0 / scale, rel=1e-8)
     assert result["sim3/mae"] == pytest.approx(0.0, abs=1e-7)
+    # Normals must be rotated with the alignment, or this would be < 1.
+    assert result["sim3/normal_consistency_mean"] == pytest.approx(1.0, abs=1e-9)
+    assert result["sim3/fscore_0.01"] == pytest.approx(1.0)
     assert result["pose/rot_err_deg_median"] == pytest.approx(0.0, abs=1e-7)
     assert result["depth/abs_rel"] == pytest.approx(0.0, abs=1e-9)
     # ... but the metric-scale metric correctly reports a 3x scale error.
@@ -464,3 +469,85 @@ def test_sim3_accuracy_does_not_depend_on_how_much_a_model_masked():
     assert masked["sim3/accuracy_median"] == pytest.approx(
         dense["sim3/accuracy_median"], rel=0.02
     )
+
+
+# ---------------------------------------------------------------------------
+# F-score and normal consistency
+# ---------------------------------------------------------------------------
+
+
+def test_perfect_prediction_has_full_fscore_and_normal_consistency(scene):
+    result = evaluate_with_gt(
+        make_prediction(scene), scene["depth_z"], scene["intrinsics"], scene["poses_c2w"]
+    )
+    for t in ("0.01", "0.02", "0.05"):
+        assert result[f"sim3/fscore_{t}"] == pytest.approx(1.0)
+        assert result[f"sim3/precision_{t}"] == pytest.approx(1.0)
+        assert result[f"sim3/recall_{t}"] == pytest.approx(1.0)
+    assert result["sim3/normal_consistency_mean"] == pytest.approx(1.0, abs=1e-9)
+    assert result["sim3/normal_consistency_median"] == pytest.approx(1.0, abs=1e-9)
+
+
+def test_noise_lowers_fscore_and_normal_consistency(scene):
+    rng = np.random.default_rng(0)
+    noisy_depth = scene["depth_z"] * (1.0 + 0.05 * rng.standard_normal(scene["depth_z"].shape))
+    clean = evaluate_with_gt(
+        make_prediction(scene), scene["depth_z"], scene["intrinsics"], scene["poses_c2w"]
+    )
+    noisy = evaluate_with_gt(
+        make_prediction(scene, depth_z=noisy_depth),
+        scene["depth_z"], scene["intrinsics"], scene["poses_c2w"],
+    )
+    assert noisy["sim3/fscore_0.01"] < clean["sim3/fscore_0.01"]
+    assert noisy["sim3/normal_consistency_mean"] < clean["sim3/normal_consistency_mean"] - 0.05
+
+
+def test_fscore_of_a_known_offset():
+    """A plane shifted by 0.01: every point is within 0.02, none within 0.005."""
+    rng = np.random.default_rng(0)
+    cloud = np.c_[rng.random((4000, 2)), np.zeros(4000)]
+    acc = nearest_neighbour_distances(cloud + [0, 0, 0.01], cloud)
+    comp = nearest_neighbour_distances(cloud, cloud + [0, 0, 0.01])
+    scores = fscore_metrics(acc, comp, [0.005, 0.02], ["a", "b"])
+    assert scores["fscore_a"] == 0.0
+    assert scores["fscore_b"] == pytest.approx(1.0)
+
+
+def test_fscore_is_the_harmonic_mean_of_precision_and_recall():
+    acc = np.array([0.0, 0.0, 0.0, 1.0])  # precision 0.75 at t = 0.5
+    comp = np.array([0.0, 1.0])  # recall 0.5
+    scores = fscore_metrics(acc, comp, [0.5], ["t"])
+    assert scores["precision_t"] == pytest.approx(0.75)
+    assert scores["recall_t"] == pytest.approx(0.5)
+    assert scores["fscore_t"] == pytest.approx(2 * 0.75 * 0.5 / 1.25)
+
+
+def test_point_map_normals_of_a_tilted_plane():
+    """z = 0.3 x + 2 sampled on a grid: the normal is +-(-0.3, 0, 1)/|.|, borders NaN."""
+    ys, xs = np.mgrid[0:6, 0:7].astype(float)
+    points = np.stack([xs, ys, 0.3 * xs + 2.0], axis=-1)[None]
+    normals = point_map_normals(points, np.ones(points.shape[:-1], bool))
+    expected = np.array([-0.3, 0.0, 1.0]) / np.linalg.norm([-0.3, 0.0, 1.0])
+    inner = normals[0, 1:-1, 1:-1].reshape(-1, 3)
+    assert np.allclose(np.abs(inner @ expected), 1.0)
+    assert np.isnan(normals[0, 0]).all() and np.isnan(normals[0, :, -1]).all()
+
+
+def test_point_map_normals_skip_pixels_next_to_invalid_ones():
+    ys, xs = np.mgrid[0:5, 0:5].astype(float)
+    points = np.stack([xs, ys, np.zeros_like(xs)], axis=-1)[None]
+    valid = np.ones((1, 5, 5), bool)
+    valid[0, 2, 3] = False
+    normals = point_map_normals(points, valid)
+    assert np.isnan(normals[0, 2, 2]).all()  # its right neighbour is invalid
+    assert np.isfinite(normals[0, 1, 1]).all()
+
+
+def test_nearest_neighbour_indices_match_in_fallback(monkeypatch):
+    rng = np.random.default_rng(3)
+    query, reference = rng.standard_normal((50, 3)), rng.standard_normal((80, 3))
+    _, idx_tree = nearest_neighbour_distances(query, reference, return_index=True)
+    monkeypatch.setattr(metrics_module, "_KDTree", None)
+    _, idx_numpy = nearest_neighbour_distances(query, reference, chunk_size=7, return_index=True)
+    brute = ((query[:, None] - reference[None]) ** 2).sum(-1).argmin(1)
+    assert (idx_tree == brute).all() and (idx_numpy == brute).all()
