@@ -259,6 +259,24 @@ def test_native_resolution_is_read_per_model_long_side(configs):
     assert wai_native_resolution("scannetpp", 518, configs) == (518, 518)
 
 
+def test_each_model_uses_upstream_benchmark_long_side():
+    """Long sides from map-anything's bash_scripts/benchmark/dense_n_view/<model>.sh."""
+    from pointmap_bench.models import MODEL_REGISTRY
+
+    upstream = {
+        "mapanything": 518,
+        "mapanything_apache": 518,
+        "mast3r": 512,
+        "pi3": 518,
+        "pi3x": 518,
+        "vggt": 518,
+        "da3": 504,
+    }
+    assert {k: MODEL_REGISTRY[k].wai_long_side for k in upstream} == upstream
+    # load_images' fixed_mapping only has 518 and 512 tables.
+    assert all(spec.resolution_set in (518, 512) for spec in MODEL_REGISTRY.values())
+
+
 def test_native_resolution_refuses_what_upstream_does_not_define(configs):
     from pointmap_bench.sources import wai_native_resolution
 

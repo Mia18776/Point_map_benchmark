@@ -63,6 +63,15 @@ class ModelSpec:
     # "infer" = MapAnything.infer's `intrinsics` view key; "task" = the wrapper
     # reads `camera_intrinsics` when built with upstream's calibrated_sfm task.
     intrinsics_input: Optional[str] = None
+    # Long side upstream's dense_n_view benchmark runs this model at on WAI
+    # data, when it differs from ``resolution_set`` (the load_images mapping
+    # table, which only knows 518 and 512): DA3 is benchmarked at 504.
+    benchmark_long_side: Optional[int] = None
+
+    @property
+    def wai_long_side(self) -> int:
+        """Long side for ``benchmark_<N>_*`` WAI configs (upstream's per-model resolution)."""
+        return self.benchmark_long_side or self.resolution_set
 
 
 MODEL_REGISTRY: Dict[str, ModelSpec] = {
@@ -148,6 +157,9 @@ MODEL_REGISTRY: Dict[str, ModelSpec] = {
         norm_type="dinov2",
         patch_size=14,
         resolution_set=518,
+        # bash_scripts/benchmark/dense_n_view/da3*.sh use benchmark_504_*, and
+        # DA3's own API defaults to process_res=504.
+        benchmark_long_side=504,
         is_metric=False,
         requires_cuda=True,
         required_modules=("depth_anything_3",),

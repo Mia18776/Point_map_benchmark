@@ -356,7 +356,7 @@ def build_wai_sources(args):
     # config fails before any model is loaded.
     native = {}
     if args.image_size is None:
-        for long_side in sorted({MODEL_REGISTRY[key].resolution_set for key in args.models}):
+        for long_side in sorted({MODEL_REGISTRY[key].wai_long_side for key in args.models}):
             try:
                 native[long_side] = wai_native_resolution(args.wai_dataset, long_side)
             except ValueError as exc:
@@ -523,7 +523,9 @@ def main() -> int:
                 prepared = source.prepare(
                     norm_type=norm_type,
                     patch_size=spec.patch_size,
-                    resolution_set=spec.resolution_set,
+                    resolution_set=(
+                        spec.wai_long_side if args.wai_dataset else spec.resolution_set
+                    ),
                     image_size=args.image_size,
                 )
                 record.update(prepared.provenance)
