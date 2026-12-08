@@ -114,12 +114,35 @@ model configs live at its repository root:
 
 ```bash
 git clone https://github.com/facebookresearch/map-anything
+git -C map-anything checkout 3d10cf7a3016fc0f9bb13a071ee66c47b10be0d9   # version used for the results
 pip install -e ./map-anything
 
-git clone https://github.com/<you>/pointmap-benchmark
-cd pointmap-benchmark
+# The latest benchmark code is on the wai-sets branch, not on main.
+git clone -b wai-sets https://github.com/Mia18776/Point_map_benchmark
+cd Point_map_benchmark
 pip install -r requirements.txt
 ```
+
+### Versions used for the reported results (v4, 2026-11)
+
+Upstream code and weights keep changing; these are the exact versions behind
+every number in `cluster/findings.md` and `final/`. `cluster/setup_gpu_env.sh`
+installs exactly these.
+
+| Component | Source | Version |
+| --- | --- | --- |
+| map-anything | github.com/facebookresearch/map-anything | `3d10cf7a3016fc0f9bb13a071ee66c47b10be0d9` |
+| pi3 (Pi3, Pi3-X code) | github.com/yyfz/Pi3 | `9fa3ddb3f8d53041f8b2738df404f62223bbaa7b` |
+| mast3r | github.com/Nik-V9/mast3r | `6b9f16318a057d8f68ba110d4b638d3b74f69fee` |
+| depth_anything_3 | github.com/Nik-V9/depth-anything-3 | `b9db14819609697ac722e6dd7050bd9b6026216c` |
+| MapAnything weights | HF `facebook/map-anything` | `a1d87e9086706fb9974f3be5a3e3a0ca5401c5aa` |
+| MapAnything (Apache) weights | HF `facebook/map-anything-apache` | `00f9c245bbcb60522d1ed7f9e9d88462c6e3f38a` |
+| Pi3 weights | HF `yyfz233/Pi3` | `ae722e7039287d0c8fde9f11f197f804f44b510c` |
+| Pi3-X weights | HF `yyfz233/Pi3X` | `bb1deea4d7423de5b30691739cb451a3f57dc1d5` |
+| VGGT weights | HF `facebook/VGGT-1B` | `860abec7937da0a4c03c41d3c269c366e82abdf9` |
+| DA3 weights | HF `depth-anything/DA3-GIANT-1.1` | `72ee9f89ce4e50d704e9d55ee9c646ec8dc25a19` |
+| MASt3R metric checkpoint | naverlabs.com (`..._catmlpdpt_metric.pth`) | single file, see below |
+| PyTorch | pytorch.org (cu126) | 2.14.1 |
 
 If `mapanything` is installed somewhere the benchmark cannot auto-detect, set
 `MAPANYTHING_ROOT=/path/to/map-anything`.

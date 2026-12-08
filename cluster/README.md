@@ -20,7 +20,7 @@ user `iwfa137h` (`/home/woody/iwfa/iwfa137h/...`).
 | --- | --- |
 | `setup_gpu_env.sh` | one-time: conda env `pmb-gpu`, model extras, weights |
 | `run_benchmark.slurm` | one Slurm job of `scripts/run_benchmark.py` (env vars `DATASET`, `MODELS`, `IMAGE_SIZE`, `EXTRA_ARGS`, `CODE_DIR`) |
-| `run_official.slurm` | map-anything's own `dense_n_view` benchmark, as a cross-check |
+| `run_official.slurm` | map-anything's own `dense_n_view` benchmark, as a cross-check (env vars `MODEL`, `RES` = 518/512/504, `EXTRA` = the model's own upstream overrides, `TAG`) |
 | `numpy_compat/sitecustomize.py` | restores `np.linalg.linalg`, which upstream's metrics still call under numpy 2.x |
 | `finalize.py` | one command after the jobs finish: merge them, link into `final/`, regenerate every report |
 | `pmb_final.py` | shared helpers of the report scripts (dataset discovery, default-settings rows) |
@@ -30,6 +30,9 @@ user `iwfa137h` (`/home/woody/iwfa/iwfa137h/...`).
 | `findings.md` | hand-written analysis appended to `DETAILS.md` |
 | `agreement_analysis.py` | cross-model pose agreement as a GT-free signal, from the poses saved with `--export-poses`; writes `final/AGREEMENT.md` |
 | `metrics_manual.py` | the metrics manual (every results.csv column: meaning, direction, function, origin); refuses to run if a column is missing |
+| `analysis/paired_analysis.py` | per-set (paired) analyses behind findings.md: `tables` (ETH3D all / single / mixed-camera sets, TAv2), `paired` (one model minus every other, mean ± SE, sets won), `calibrated` (images only vs. + GT intrinsics), `repro` (new run vs. stored) |
+| `analysis/compare_official.py` | per-scene comparison with map-anything's own benchmark (all 8 upstream metrics) |
+| `analysis/verify_formulas.py` | independent checks of the metric formulas against inputs with known answers; exits 1 on any failure |
 
 ## Typical run
 
