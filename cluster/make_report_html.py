@@ -95,15 +95,12 @@ def agreement_summary(datasets):
     """Cross-model agreement, from agreement_analysis.py (needs the saved poses)."""
     import agreement_analysis
 
-    prefixes = {"eth3d": ("ETH3D", "run2-eth3d"), "tav2_wb": ("TartanAirV2-WB", "run2-tav2_wb")}
     summary = {}
-    for _, key, _, _, _ in datasets:
-        if key in prefixes:
-            label, prefix = prefixes[key]
-            try:
-                agreement_analysis.analyse(label, prefix, summary)
-            except (FileNotFoundError, KeyError, IndexError):
-                continue  # no saved poses for this dataset
+    for name, _, label, _, _ in datasets:
+        try:
+            agreement_analysis.analyse(label, name, summary)
+        except FileNotFoundError:
+            continue  # no saved poses for this dataset
     return [{"label": k, **v} for k, v in summary.items()]
 
 

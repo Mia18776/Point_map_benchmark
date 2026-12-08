@@ -183,7 +183,6 @@ def main():
                                  "± se": round(d.std() / len(d) ** 0.5, 4)})
         out += ["### Mask vs no mask, same sets", "", md(pd.DataFrame(rows)), ""]
 
-    out += ["## 3. Cross-check against upstream's own benchmark script", ""]
     rows = []
     for official in sorted(glob.glob(os.path.join(FINAL, "official_crosscheck", "*"))):
         # eth3d_<model>_official; the model key itself may contain "_" (mapanything_apache)
@@ -205,13 +204,14 @@ def main():
             "official ray err": f"{off_ray:.4f}", "ours ray err": f"{ours['rays/err_deg'].mean():.4f}",
             "max per-scene AUC diff": f"{diff:.4f}",
         })
-    out += ["ETH3D, 130 sets, same views. `final/official_crosscheck/`", "", md(pd.DataFrame(rows)), "",
+    if rows:
+        out += ["## 3. Cross-check against upstream's own benchmark script", "",
+                "ETH3D, 130 sets, same views. `final/official_crosscheck/`", "", md(pd.DataFrame(rows)), "",
             "MASt3R differs because upstream's sparse global aligner caches canonical views under a hash of "
             "the image path only, so a frame that appears in several sets reuses the previous set's result; "
             "this harness gives every call a fresh cache. DA3's small differences come from the RANSAC in its "
             "ray-to-pose step; MapAnything / Pi3-X differ only at GPU-noise level.", ""]
 
-    out += ["## 4. MASt3R precision: fp32 (upstream) vs bf16 backbone", ""]
     rows = []
     for bf_path in sorted(glob.glob(os.path.join(FINAL, "precision_mast3r_bf16", "*"))):
         bf = os.path.basename(bf_path)
@@ -229,21 +229,24 @@ def main():
             rows.append({"dataset": name, "metric": key, "fp32": round(m[key + "_fp32"].mean(), 4),
                          "bf16": round(m[key + "_bf16"].mean(), 4), "bf16 − fp32": round(d.mean(), 4),
                          "± se": round(d.std() / len(d) ** 0.5, 4)})
-    out += ["`final/precision_mast3r_bf16/`", "", md(pd.DataFrame(rows)), ""]
+    if rows:
+        out += ["## 4. MASt3R precision: fp32 (upstream) vs bf16 backbone", "",
+                "`final/precision_mast3r_bf16/`", "", md(pd.DataFrame(rows)), ""]
 
-    out += ["## 5. Earlier: first set per scene only (13 / 5 sets)", "",
-            "Kept for the native-vs-448x336 comparison; superseded by section 1 for rankings.", ""]
     rows = []
     for path in sorted(glob.glob(os.path.join(FINAL, "earlier_13sets", "*"))):
         _, ok = load(path)
         s = ok.groupby("model")["pose/auc_5"].mean().round(1)
         s.name = os.path.basename(path)
         rows.append(s)
-    out += [md(pd.DataFrame(rows).T.reset_index().rename(columns={"index": "model (pose AUC@5)"})), ""]
+    if rows:
+        out += ["## 5. Earlier: first set per scene only (13 / 5 sets)", "",
+                "Kept for the native-vs-448x336 comparison; superseded by section 1 for rankings.", "",
+                md(pd.DataFrame(rows).T.reset_index().rename(columns={"index": "model (pose AUC@5)"})), ""]
 
     out += ["## 6. Diagnostics: where and how each model fails", "",
             "Default settings (as section 0). Per-scene values are means over that",
-            "scene's 10 sets.", ""]
+            "scene's sets (10 per scene on ETH3D, 30 on TartanAirV2-WB).", ""]
     for label, ok in finals.items():
         g = ok.groupby("model")
         out += [f"### {label}", ""]

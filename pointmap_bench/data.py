@@ -273,7 +273,10 @@ def load_ground_truth(
         Dict with ``depth_z`` (V, H, W), ``intrinsics`` (V, 3, 3) and
         ``poses_c2w`` (V, 4, 4), all matching ``target_size``.
     """
-    from mapanything.utils.cropping import crop_resize_if_necessary
+    from mapanything.utils.cropping import (
+        crop_resize_if_necessary,
+        rescale_image_and_other_optional_info,
+    )
 
     with np.load(gt_path, allow_pickle=False) as data:
         required = ("depth_z", "intrinsics", "poses_c2w")
@@ -312,13 +315,30 @@ def load_ground_truth(
                 f"GT depth for {path} is {depth.shape[1]}x{depth.shape[0]} but the "
                 f"image is {image.size[0]}x{image.size[1]}; they must match."
             )
-        # Same Lanczos-resize + intrinsics-aware crop that load_images applies
-        # to the RGB, so depth, intrinsics and image stay pixel-aligned.
-        _, depth_out, intr_out = crop_resize_if_necessary(
-            image, resolution=tuple(target_size), depthmap=depth, intrinsics=intr
+        # The crop must be the one load_images applies to the RGB. load_images
+        # calls crop_resize_if_necessary *without* intrinsics, which takes the
+        # centred crop left = (w - W) // 2. Passing the intrinsics instead
+        # switches it to an intrinsics-derived box, left = round(0.5 * margin)
+        # with round-half-to-even - one pixel further right whenever the margin
+        # is 3 mod 4, which would shift the GT against the image. So the depth
+        # goes through the exact call load_images makes, and the intrinsics
+        # are rescaled the same way and shifted by that same box.
+        _, depth_out = crop_resize_if_necessary(
+            image, resolution=tuple(target_size), depthmap=depth
         )
+        rescaled, _, intr_rescaled, _ = rescale_image_and_other_optional_info(
+            image=image,
+            output_resolution=np.array(target_size),
+            depthmap=depth,
+            camera_intrinsics=intr,
+        )
+        left = (rescaled.size[0] - target_size[0]) // 2
+        top = (rescaled.size[1] - target_size[1]) // 2
+        intr_out = np.array(intr_rescaled, dtype=np.float64)
+        intr_out[0, 2] -= left
+        intr_out[1, 2] -= top
         depths.append(np.asarray(depth_out, dtype=np.float64))
-        intrinsics.append(np.asarray(intr_out, dtype=np.float64))
+        intrinsics.append(intr_out)
 
     depth_stack = np.stack(depths)
     width, height = target_size
