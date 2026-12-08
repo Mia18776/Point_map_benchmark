@@ -109,11 +109,11 @@ footer { color: var(--muted); font-size: 13px; }
 <section>
   <h2>一句话结论</h2>
   <div class="verdict" id="verdict">
-    <div><b>位姿最准</b><span>MASt3R：两个数据集都在前两名，但每张图要 4–7 秒，比其他模型慢约 100 倍。</span></div>
+    <div><b>位姿最准</b><span>MASt3R：两个数据集都在前两名，但每张图要约 5–7 秒，比其他模型慢约 100 倍。</span></div>
     <div><b>最稳定、最快之一</b><span>Pi3：两个数据集都排第 4，每张图约 0.03–0.05 秒。</span></div>
     <div><b>真实场景最强的快速模型</b><span>DA3 和 Pi3-X（ETH3D 第 2、第 3），但它们在合成场景上明显变差。</span></div>
-    <div><b>需要真实尺度（米）</b><span>MapAnything：尺度误差最小，合成场景上位姿第 1，相机内参也估得最准。</span></div>
-    <div><b>点云最准</b><span>Pi3-X（ETH3D 上点云误差和深度误差都最小）。</span></div>
+    <div><b>需要真实尺度（米）</b><span>MapAnything：尺度误差最小，合成场景上位姿第 1，相机内参误差也最小（与 Apache 版并列）。</span></div>
+    <div><b>点云最准</b><span>Pi3-X（ETH3D 上点云精度显著最好；合成场景上与 MapAnything、Pi3 同一梯队）。</span></div>
     <div><b>知道相机焦距时</b><span>把它提供给模型：Pi3-X 在 ETH3D 上从 72.4 提高到 86.1，超过 MASt3R；三个能接收内参的模型都大幅提升。</span></div>
   </div>
 </section>
