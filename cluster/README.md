@@ -18,7 +18,8 @@ user `iwfa137h` (`/home/woody/iwfa/iwfa137h/...`).
 
 | File | Does |
 | --- | --- |
-| `setup_gpu_env.sh` | one-time: conda env `pmb-gpu`, model extras, weights |
+| `setup_gpu_env.sh` | one-time: conda env `pmb-gpu`, model extras, weights (pinned versions) |
+| `prepare_official_checkpoints.py` | one-time, for `run_official.slurm` only: MapAnything hub weights as the `.pth` upstream's hydra config loads (keys and shapes checked), DINOv2 into `$TORCH_HOME` |
 | `run_benchmark.slurm` | one Slurm job of `scripts/run_benchmark.py` (env vars `DATASET`, `MODELS`, `IMAGE_SIZE`, `EXTRA_ARGS`, `CODE_DIR`) |
 | `run_official.slurm` | map-anything's own `dense_n_view` benchmark, as a cross-check (env vars `MODEL`, `RES` = 518/512/504, `EXTRA` = the model's own upstream overrides, `TAG`) |
 | `numpy_compat/sitecustomize.py` | restores `np.linalg.linalg`, which upstream's metrics still call under numpy 2.x |

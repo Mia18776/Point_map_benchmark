@@ -118,8 +118,8 @@ git -C map-anything checkout 3d10cf7a3016fc0f9bb13a071ee66c47b10be0d9   # versio
 pip install -e ./map-anything
 
 # The latest benchmark code is on the wai-sets branch, not on main.
-git clone -b wai-sets https://github.com/Mia18776/Point_map_benchmark
-cd Point_map_benchmark
+git clone -b wai-sets https://github.com/Mia18776/Point_map_benchmark Point_map_benchmark_sets
+cd Point_map_benchmark_sets   # the cluster scripts expect it here (or set CODE_DIR)
 pip install -r requirements.txt
 ```
 
@@ -142,7 +142,7 @@ installs exactly these.
 | VGGT weights | HF `facebook/VGGT-1B` | `860abec7937da0a4c03c41d3c269c366e82abdf9` |
 | DA3 weights | HF `depth-anything/DA3-GIANT-1.1` | `72ee9f89ce4e50d704e9d55ee9c646ec8dc25a19` |
 | MASt3R metric checkpoint | naverlabs.com (`..._catmlpdpt_metric.pth`) | single file, see below |
-| PyTorch | pytorch.org (cu126) | 2.14.1 |
+| PyTorch, torchvision | pytorch.org (cu126) | 2.14.1, 0.29.1 |
 
 If `mapanything` is installed somewhere the benchmark cannot auto-detect, set
 `MAPANYTHING_ROOT=/path/to/map-anything`.

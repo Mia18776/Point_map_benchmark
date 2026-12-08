@@ -13,7 +13,7 @@ import csv
 import html
 import sys
 
-DEFAULT_CSV = "/home/woody/iwfa/iwfa137h/pmb_runs/1863900/results.csv"
+DEFAULT_CSV = "/home/woody/iwfa/iwfa137h/pmb_runs/final/main/eth3d_130sets_native/results.csv"
 
 # Where a definition comes from.
 OFFICIAL = "官方代码"          # computed by map-anything's own functions

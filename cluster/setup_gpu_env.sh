@@ -3,12 +3,14 @@
 set -euo pipefail
 source /home/woody/iwfa/iwfa137h/miniconda3/etc/profile.d/conda.sh
 WOODY=/home/woody/iwfa/iwfa137h
-export HF_HOME=$WOODY/hf_cache
+CODE_DIR=${CODE_DIR:-$HOME/Point_map_benchmark_sets}   # this repository (wai-sets); run_benchmark.slurm's default
+export HF_HOME=$WOODY/hf_cache TORCH_HOME=$WOODY/torch_cache
 
 conda env list | grep -q '^pmb-gpu ' || conda create -y -q -n pmb-gpu --clone pmb
 conda activate pmb-gpu
-pip install -q --force-reinstall --no-deps torch torchvision --index-url https://download.pytorch.org/whl/cu126
-pip install -q --index-url https://download.pytorch.org/whl/cu126 torch torchvision   # pull matching nvidia-* deps
+TORCH="torch==2.14.1 torchvision==0.29.1"   # versions behind the reported results
+pip install -q --force-reinstall --no-deps $TORCH --index-url https://download.pytorch.org/whl/cu126
+pip install -q --index-url https://download.pytorch.org/whl/cu126 $TORCH   # pull matching nvidia-* deps
 # Versions used for every result in final/ (v4, 2026-11). Upstream code moves:
 # keep these pins to reproduce the numbers.
 MAPANYTHING_COMMIT=3d10cf7a3016fc0f9bb13a071ee66c47b10be0d9   # facebookresearch/map-anything
@@ -49,7 +51,11 @@ for r, rev in WEIGHTS.items():
     print("downloading", r, rev[:8]); snapshot_download(r, revision=rev)
 PY
 
+# Only for the cross-check with upstream's benchmark.py (run_official.slurm):
+# MapAnything as .pth files for its hydra config, and DINOv2 in $TORCH_HOME.
+python $CODE_DIR/cluster/prepare_official_checkpoints.py --out-dir $WOODY/checkpoints
+
 # Synthetic scene with exact GT
-cd $HOME/Point_map_benchmark
+cd $CODE_DIR
 python scripts/make_synthetic_scene.py --output-dir $WOODY/pmb_data/synthetic/scene0 --num-views 6
 echo SETUP DONE
