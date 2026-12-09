@@ -111,7 +111,8 @@ def crosscheck(datasets):
         return rows
     main = ok_rows(os.path.join(FINAL, "main", eth3d[0]))
     for path in sorted(glob.glob(os.path.join(FINAL, "official_crosscheck", "*"))):
-        model = os.path.basename(path).split("_")[1]
+        # eth3d_<model>_official; the model key itself may contain "_" (mapanything_apache)
+        model = os.path.basename(path).split("_", 1)[1].rsplit("_", 1)[0]
         per_scene = json.load(open(glob.glob(os.path.join(path, "*per_scene_results.json"))[0]))
         ours = main[main.model == model]
         rows.append({
